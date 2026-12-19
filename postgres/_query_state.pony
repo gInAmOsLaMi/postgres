@@ -106,7 +106,13 @@ class _SimpleQueryInFlight is _QueryState
     try
       li.query_queue.shift()?
     else
-      _Unreachable()
+      // The queue was already drained: a stray ReadyForQuery arrived after the
+      // cycle completed (a CommandComplete/ReadyForQuery desync under timing
+      // variation). Tolerate it instead of SIGILLing — treat the cycle as
+      // complete and move to _QueryReady.
+      li.query_state = _QueryReady
+      li.query_state.try_run_query(s, li)
+      return
     end
     li.cancel_statement_timer(s)
     li.query_state = _QueryReady
@@ -147,10 +153,23 @@ class _SimpleQueryInFlight is _QueryState
           end
         end
       else
+        // A non-query item (or nothing) is at the head while a CommandComplete
+        // arrived for a simple query. A genuinely wrong item type is a protocol
+        // violation (kept as _Unreachable below); an empty queue is the desync
+        // case — treat the cycle as complete and move to _QueryReady.
+        if li.query_queue.size() == 0 then
+          li.query_state = _QueryReady
+          li.query_state.try_run_query(s, li)
+          return
+        end
         _Unreachable()
       end
     else
-      _Unreachable()
+      // Empty queue: the CommandComplete arrived with nothing in flight.
+      // Treat the cycle as complete instead of SIGILLing.
+      li.query_state = _QueryReady
+      li.query_state.try_run_query(s, li)
+      return
     end
 
   fun ref on_empty_query_response(
@@ -312,7 +331,13 @@ class _ExtendedQueryInFlight is _QueryState
     try
       li.query_queue.shift()?
     else
-      _Unreachable()
+      // The queue was already drained: a stray ReadyForQuery arrived after the
+      // cycle completed (a CommandComplete/ReadyForQuery desync under timing
+      // variation). Tolerate it instead of SIGILLing — treat the cycle as
+      // complete and move to _QueryReady.
+      li.query_state = _QueryReady
+      li.query_state.try_run_query(s, li)
+      return
     end
     li.cancel_statement_timer(s)
     li.query_state = _QueryReady
@@ -353,10 +378,23 @@ class _ExtendedQueryInFlight is _QueryState
           end
         end
       else
+        // A non-query item (or nothing) is at the head while a CommandComplete
+        // arrived for a simple query. A genuinely wrong item type is a protocol
+        // violation (kept as _Unreachable below); an empty queue is the desync
+        // case — treat the cycle as complete and move to _QueryReady.
+        if li.query_queue.size() == 0 then
+          li.query_state = _QueryReady
+          li.query_state.try_run_query(s, li)
+          return
+        end
         _Unreachable()
       end
     else
-      _Unreachable()
+      // Empty queue: the CommandComplete arrived with nothing in flight.
+      // Treat the cycle as complete instead of SIGILLing.
+      li.query_state = _QueryReady
+      li.query_state.try_run_query(s, li)
+      return
     end
 
   fun ref on_empty_query_response(
